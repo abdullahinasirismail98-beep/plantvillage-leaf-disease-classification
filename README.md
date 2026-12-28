@@ -135,6 +135,31 @@ Training results are saved in the `results/` directory as JSON files. Model chec
 **Note:** These are example commands using the script's supported arguments. Exact reproduction of the reported experiments also depends on the original dataset split, training configuration, and software environment.
 
 
+
+### Independent Official Test Evaluation
+
+First, train both models using the configurations that generate the expected checkpoint filenames:
+
+```bash
+python train.py --model cnn --channels 32 64 128 --data-fraction 1.0 --augment false --epochs 10
+```
+
+```bash
+python train.py --model mlp --data-fraction 1.0 --epochs 5
+```
+
+Then run the independent evaluation script:
+
+```bash
+python eval_test.py
+```
+
+The script evaluates both saved checkpoints on the official PlantVillage test set and generates:
+
+- `results/final_test_cnn.json`
+- `results/final_test_mlp.json`
+
+
 ## Limitations
 
 - Experiments use a single random seed.
