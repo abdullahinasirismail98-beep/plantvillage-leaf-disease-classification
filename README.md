@@ -91,7 +91,49 @@ Install dependencies:
 pip install -r requirements.txt
 ```
 
-Refer to the training and evaluation scripts for experiment configuration and dataset preparation.
+
+## Running Experiments
+
+### Train the CNN
+
+```bash
+python train.py --model cnn --channels 32 64 128 --data-fraction 1.0 --epochs 10
+```
+
+### Train the MLP baseline
+
+```bash
+python train.py --model mlp --data-fraction 1.0 --epochs 5
+```
+
+### Train with a smaller dataset
+
+```bash
+python train.py --model cnn --data-fraction 0.1 --epochs 5
+```
+
+### Train with data augmentation
+
+```bash
+python train.py --model cnn --augment --epochs 5
+```
+
+### Evaluate on the official test set
+
+```bash
+python train.py --model cnn --eval-test
+```
+
+### Generate research figures
+
+```bash
+python make_figures.py
+```
+
+Training results are saved in the `results/` directory as JSON files. Model checkpoints are also saved during training.
+
+**Note:** These are example commands using the script's supported arguments. Exact reproduction of the reported experiments also depends on the original dataset split, training configuration, and software environment.
+
 
 ## Limitations
 
