@@ -1,0 +1,701 @@
+% ============================================================================
+% Compact CNNs for PlantVillage Leaf Disease Classification:
+% Effects of Training-Data Size, Model Capacity, and Data Augmentation
+% ============================================================================
+\documentclass[twocolumn,10pt]{article}
+
+\usepackage[margin=0.9in]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage[hidelinks]{hyperref}
+\usepackage{caption}
+\usepackage{microtype}
+\setlength{\emergencystretch}{1em}
+
+\graphicspath{{figures/}}
+
+\newcommand{\cnn}{\textsc{cnn}}
+\newcommand{\mlp}{\textsc{mlp}}
+
+\title{\textbf{Compact CNNs for PlantVillage Leaf Disease Classification:\\
+Effects of Training-Data Size, Model Capacity, and Data Augmentation}}
+\author{Abdullahi Nasir Ismail\\
+{Artificial Intelligence, Xi'an Shiyou University, Xi'an, China}\\
+{\texttt{abdullahinasirismail98@gmail.com}}}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+% ----------------------------------------------------------------------------
+\begin{abstract}
+Automated disease diagnosis from leaf photographs is a practical application of
+deep learning in agriculture, and public benchmarks such as PlantVillage have
+driven reported accuracies above 99\%. For deployment on low-resource devices,
+however, model size is a first-class concern, and it remains unclear how much
+network capacity a task of this kind actually requires. We present a controlled
+empirical study of a compact convolutional neural network (CNN) with 98{,}598
+parameters and a multilayer perceptron (MLP) baseline with 50{,}876{,}966
+parameters on the color-image subset used in our experiment, comprising 54{,}305
+images spanning 38 crop--disease classes (43{,}596 official training images
+and 10{,}709 official test images). On the held-out official test set, the CNN achieves
+95.70\% accuracy and a 94.18\% macro F1, whereas the MLP reaches 78.93\% and
+71.81\%, a gap of 16.77 accuracy points at roughly $516\times$ fewer
+parameters. Under an epoch-matched five-epoch validation comparison, the CNN
+still leads by 11.91 accuracy points and 17.38 macro-F1 points. We further
+characterize the CNN along three axes: training-set size (10\%, 25\%, 50\%,
+100\% of the training pool), architecture width (16--32--64 versus 32--64--128
+channels), and geometric data augmentation. Accuracy degrades steeply below
+25\% of the training data. Macro F1 falls more sharply than accuracy, a
+pattern consistent with greater difficulty on less-represented or harder
+classes, although aggregate metrics alone do not establish a
+minority-class-specific causal effect.
+The wider CNN improves five-epoch validation accuracy by 7.00 percentage
+points in this single-seed comparison. The tested augmentation policy yields
+slightly lower validation metrics within the same five-epoch budget. All experiments use a single random seed, and all imagery
+was captured under controlled laboratory conditions; we therefore report these
+results as a controlled benchmark of architecture and data-efficiency effects
+rather than as evidence of field-level diagnostic performance.
+\end{abstract}
+
+% ----------------------------------------------------------------------------
+\section{Introduction}
+Crop diseases are a major threat to agricultural productivity and food
+security, and rapid identification of the causative disease remains difficult
+in many regions because of limited access to plant-pathology expertise
+\cite{mohanty2016,hughes2015}. The combination of widespread smartphone
+adoption and modern computer vision has motivated a line of research on
+smartphone-assisted disease diagnosis, in which a farmer photographs a diseased
+leaf and a trained model returns the most likely diagnosis
+\cite{mohanty2016,hughes2015}. The PlantVillage dataset, an openly available
+collection of more than 54{,}000 expertly curated leaf images covering 14 crop
+species and 26 diseases, was created specifically to support this line of work
+\cite{hughes2015}.
+
+Deep convolutional neural networks perform remarkably well on this benchmark.
+Mohanty et al.\ \cite{mohanty2016} trained a deep CNN that reaches 99.35\%
+accuracy on a held-out test set, and subsequent studies have reported similarly
+high accuracies \cite{ferentinos2018}. These results establish that the
+laboratory-image version of the task is, for modern architectures, close to
+solved. What they do not establish is how much network the task actually
+requires. Models with millions of parameters are expensive to train, store, and
+run on the very devices (low-end smartphones, embedded field sensors) that
+motivate the application, and they demand training compute that may be
+unavailable in the settings where the diagnostic need is greatest.
+
+In this paper we take the opposite starting point: instead of asking how
+accurate a large model can be made, we ask how a deliberately compact model
+behaves, and what factors govern its accuracy. We train a three-block CNN with
+fewer than one hundred thousand parameters on PlantVillage and compare it
+against a fully connected multilayer perceptron (MLP) baseline under the same input resolution, normalization, and data-split protocol.
+Training batch sizes and epoch budgets were not identical across all runs,
+so we distinguish the epoch-matched validation comparison from the final
+test comparison. We complement the main comparison
+with three ablations: the amount of training data (10\% to 100\% of the
+training pool), the width of the CNN (16--32--64 versus 32--64--128 channels),
+and the use of geometric data augmentation. Our research questions are:
+
+\begin{itemize}
+    \item \textbf{RQ1:} How does a compact CNN compare to a much larger MLP on
+    identical data, in both raw accuracy and parameter efficiency?
+    \item \textbf{RQ2:} How does CNN performance degrade as the training set
+    shrinks, and which metrics degrade first?
+    \item \textbf{RQ3:} How much does doubling channel widths contribute at a
+    fixed training budget?
+    \item \textbf{RQ4:} Does geometric data augmentation improve accuracy
+    within a fixed five-epoch training budget?
+\end{itemize}
+
+Our contributions are as follows:
+\begin{itemize}
+    \item A controlled MLP-versus-CNN comparison on identical preprocessing and
+    splits, showing that a CNN with roughly $516\times$ fewer parameters
+    obtains 16.77 percentage points higher accuracy and 22.36 percentage
+    points higher macro F1 than the MLP on the official test set. In the
+    five-epoch validation comparison, the corresponding differences are
+    11.91 and 17.38 percentage points.
+    \item A data-efficiency curve for the compact CNN at 10\%, 25\%, 50\%, and
+    100\% of the training pool, showing that macro F1 decreases more sharply
+    than accuracy as the training subset shrinks.
+    \item An architecture-size and augmentation ablation at a fixed
+    five-epoch budget, including a negative augmentation result that we
+    interpret as a budget effect rather than a general claim about
+    augmentation.
+    \item A transparently reported protocol: fixed official splits, a single
+    disclosed random seed, explicitly separated validation and test results,
+    and explicit disclosure of differing epoch budgets between models.
+\end{itemize}
+
+We deliberately frame the contribution as a controlled empirical study rather
+than a new state-of-the-art method. Prior work has already demonstrated higher
+absolute accuracy on this dataset \cite{mohanty2016}; the value of this study
+lies in quantifying the relationship between model size, data quantity,
+training budget, and performance on a fixed, widely used benchmark.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{figure1_test_performance.png}
+    \caption{Official test-set performance of the compact CNN (98{,}598
+    parameters, 10 training epochs) and the MLP baseline (50{,}876{,}966
+    parameters, 5 training epochs). The CNN leads by 16.77 accuracy points and
+    22.36 macro-F1 points while using roughly $516\times$ fewer parameters.
+    Epoch budgets differ between the two models; Section~\ref{sec:epoch-matched}
+    reports an epoch-matched comparison.}
+    \label{fig:test}
+\end{figure}
+
+% ----------------------------------------------------------------------------
+\section{Related Work}
+\subsection{Plant disease classification with deep learning}
+Hughes and Salath\'e \cite{hughes2015} released the PlantVillage corpus of
+more than 50{,}000 expertly curated images of healthy and infected crop leaves
+explicitly to enable mobile disease diagnostics. Mohanty et al.\
+\cite{mohanty2016} trained a deep CNN on 54{,}306 images in the commonly reported corpus covering 14
+crop species and 26 diseases (38 crop--disease classes in total) and reported
+99.35\% accuracy on a held-out test set, establishing the feasibility of the
+smartphone-assisted diagnosis scenario. Ferentinos \cite{ferentinos2018}
+evaluated a range of deep CNN architectures for plant disease detection and
+diagnosis across several plant datasets and found that deep models reach
+practically useful accuracies, while also noting the dependence of performance
+on dataset characteristics. Data augmentation for plant-leaf datasets has been
+studied directly: Pandian et al.\ \cite{pandian2019} built augmented variants
+of a plant leaf disease dataset using image manipulation and learned
+augmentation techniques and observed improved downstream accuracy. More
+broadly, Shorten and Khoshgoftaar \cite{shorten2019} survey image data
+augmentation for deep learning and note that augmentation typically interacts
+with training duration, a point directly relevant to our five-epoch ablation.
+
+\subsection{Neural network building blocks}
+Convolutional architectures were established for image recognition by LeCun et
+al.\ \cite{lecun1998}, who demonstrated that weight sharing and local
+receptive fields outperform fully connected networks on image-like data, and
+popularized at scale by AlexNet \cite{krizhevsky2012}. The regularization and
+optimization tools used in this work are standard: dropout
+\cite{srivastava2014} randomly drops units during training to reduce
+co-adaptation, batch normalization \cite{ioffe2015} normalizes layer inputs
+and permits faster training, and Adam \cite{kingma2015} provides an adaptive
+first-order optimizer. Our study applies these standard components in a small,
+fully open configuration and measures their combined effect through the
+lens of parameter efficiency and data efficiency rather than proposing new
+architectural mechanisms.
+
+% ----------------------------------------------------------------------------
+\section{Dataset and Evaluation Protocol}
+\subsection{PlantVillage and data splits}
+We use the color variant of the PlantVillage dataset \cite{hughes2015,mohanty2016},
+consisting of RGB photographs of individual leaves. The corpus covers 38
+classes defined by crop species and disease state (14 crop species, 26
+diseases, plus healthy leaves for 12 species). All images are resized to $128 \times 128$ pixels and normalized using
+the fixed ImageNet channel means $(0.485, 0.456, 0.406)$ and standard
+deviations $(0.229, 0.224, 0.225)$ used in the implementation. It
+is important for interpretation that PlantVillage images were captured under
+controlled conditions: leaves were photographed off-plant against uniform
+backgrounds \cite{mohanty2016}. Our results therefore characterize model
+behavior on laboratory-condition imagery, not field photographs; we return to
+this limitation in Section~\ref{sec:discussion}.
+
+We use the dataset repository's official train and test manifests for the
+color images. The selected official training split contains 43{,}596 images,
+and the selected official test split contains 10{,}709 images, for 54{,}305
+images in total in this experiment. From the official training split, we
+create a stratified 90/10 train--validation split using a fixed random state
+of 0. This gives 4{,}360 validation images and a 39{,}236-image training
+pool. Model selection and ablation experiments use the validation split;
+the official test split is reserved for final evaluation of the selected
+CNN and MLP checkpoints. The evaluation script loads these checkpoints and
+computes accuracy, macro F1, per-class metrics, and raw confusion matrices.
+Table~\ref{tab:splits} summarizes the splits.
+
+\begin{table}[t]
+    \centering
+    \footnotesize
+    \caption{Data splits. The validation split is carved out of the official
+    training split; the official test split is held out from all training and
+    model selection.}
+    \label{tab:splits}
+    \begin{tabular}{lrr}
+        \toprule
+        Split & Images & Role \\
+        \midrule
+        Official training & 43{,}596 & Training + validation source \\
+        Validation & 4{,}360 & Model selection, ablations \\
+        Training pool & 39{,}236 & Model fitting \\
+        Official test & 10{,}709 & Final evaluation \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\subsection{Metrics}
+We report two metrics: overall accuracy and macro-averaged F1. Macro F1 computes the F1 score per class and averages over classes without weighting by class frequency. Because the 38 crop–disease classes are markedly imbalanced in PlantVillage, macro F1 provides a complementary measure of class-wise performance by giving every class equal weight, making it particularly useful when evaluating imbalanced datasets.
+
+\subsection{Reproducibility and seed disclosure}
+The training script sets the Python, NumPy, and PyTorch random-number
+generators to seed 0. The stratified train--validation split and each
+stratified training-subset selection also use random state 0. Results are
+therefore single-seed observations without an estimate of run-to-run
+variance. We do not claim statistical significance for small differences,
+particularly the augmentation result in Section~\ref{sec:augmentation}.
+
+% ----------------------------------------------------------------------------
+\section{Models and Training}
+\subsection{MLP baseline}
+The MLP baseline consumes flattened $128 \times 128 \times 3$ inputs
+(49{,}152 values) and passes them through two hidden layers of 1{,}024 and 512
+units with ReLU activations and dropout ($p = 0.3$) \cite{srivastava2014},
+followed by a 38-way softmax output layer. Its parameter count decomposes as
+$49{,}152 \times 1{,}024 + 1{,}024 = 50{,}332{,}672$ in the first layer,
+$1{,}024 \times 512 + 512 = 524{,}800$ in the second, and
+$512 \times 38 + 38 = 19{,}494$ in the output, for a total of
+\textbf{50{,}876{,}966} parameters. Notably, 98.9\% of these parameters lie in
+the first layer alone, spent on mapping raw pixels to hidden units without any
+spatial structure.
+
+\subsection{Compact CNN}
+The CNN consists of three convolutional blocks, each comprising a $3 \times 3$
+convolution (stride 1, zero padding 1), batch normalization \cite{ioffe2015},
+a ReLU activation, and $2 \times 2$ max pooling, with channel widths 32, 64,
+and 128. The feature map is aggregated by global average pooling, passed
+through dropout ($p = 0.3$), and classified by a single linear layer into the
+38 classes. Its parameter count decomposes as
+$3{\cdot}3{\cdot}3{\cdot}32 + 32 = 896$ (first convolution, including bias),
+$64$ (first batch norm), $18{,}496$ (second convolution), $128$ (second batch
+norm), $73{,}856$ (third convolution), $256$ (third batch norm), and
+$128 \times 38 + 38 = 4{,}902$ (output layer), for a total of
+\textbf{98{,}598} parameters. The MLP therefore contains approximately
+$516\times$ as many parameters as the CNN
+($50{,}876{,}966 / 98{,}598 \approx 516$).
+
+Both models are trained with the cross-entropy loss
+\begin{equation}
+    \mathcal{L}(\theta) \;=\; -\frac{1}{|\mathcal{D}_{\text{train}}|}
+    \sum_{i=1}^{|\mathcal{D}_{\text{train}}|}
+    \log \frac{\exp\!\big(f_\theta(x_i)_{y_i}\big)}
+    {\sum_{c=1}^{C} \exp\!\big(f_\theta(x_i)_c\big)},
+    \label{eq:loss}
+\end{equation}
+where $f_\theta(x_i)_c$ denotes the logit of class $c$ for input $x_i$,
+$y_i$ is the ground-truth label, and $C = 38$.
+
+\subsection{Training protocol}
+The training implementation uses Adam \cite{kingma2015} with a default
+learning rate of $10^{-3}$ and a cosine-annealing schedule whose horizon is
+the requested epoch budget. Batch size is a command-line setting and varied
+across the recorded runs; the available run metadata does not preserve the
+batch size for every experiment. The implementation selects the checkpoint
+with the highest validation accuracy and supports early stopping; the
+patience setting also varied across recorded commands. Geometric
+augmentation, when enabled, consists of random horizontal flips and random
+rotations of up to $15^\circ$ applied on the fly during training
+\cite{shorten2019}. All experiments use seed 0.
+
+\textbf{Epoch budgets and their implications.} The headline CNN used a
+10-epoch requested budget, whereas the MLP used a 5-epoch requested budget;
+all ablation experiments used a 5-epoch requested budget. The training
+script can stop early and restores the checkpoint with the best validation
+accuracy, so requested epochs should not be confused with the epoch at which
+the selected checkpoint was obtained. The five-epoch CNN--MLP comparison is
+epoch-matched, but it is not compute-matched: recorded batch sizes differed
+across runs, and the architectures have different computational costs. The
+CNN continued to improve between epochs 5 and 10 (validation accuracy
+93.35\% to 96.47\%), so a longer-trained MLP might also improve. The
+epoch-matched comparison is therefore a useful but incomplete control for
+training budget; the headline test comparison should be read with the
+different requested epoch budgets in mind.
+
+% ----------------------------------------------------------------------------
+\section{Experiments and Results}
+All ablation experiments share the following configuration unless stated
+otherwise: the 32--64--128 CNN, the full 39{,}236-image training pool, no
+augmentation, five training epochs, and seed 0. Validation and test results are
+kept strictly separate throughout: Sections~\ref{sec:epoch-matched}
+through~\ref{sec:augmentation} report validation results, and only
+Section~\ref{sec:test} reports official test results.
+
+\subsection{MLP versus CNN under matched training budgets}
+\label{sec:epoch-matched}
+Table~\ref{tab:matched} compares the two architectures at the same five-epoch
+budget on the validation split. The CNN reaches 93.35\% validation accuracy
+and a 91.28\% macro F1, while the MLP reaches 81.44\% and 73.90\%
+respectively: a gap of 11.91 accuracy points and 17.38 macro-F1 points in
+favor of the network with roughly $516\times$ fewer parameters. The macro-F1 gap is considerably larger than the accuracy gap, indicating weaker average class-wise performance by the MLP. This suggests that the model struggles more with certain classes, although further class-wise analysis would be required to determine whether minority classes are disproportionately affected.
+
+\begin{table*}[t]
+    \centering
+    \caption{Epoch-matched comparison on the validation split (5 training
+    epochs each, seed 0, full training pool, no augmentation). The parameter
+    ratio is $\approx 516\times$ in favor of the CNN.}
+    \label{tab:matched}
+    \begin{tabular}{lrrrr}
+        \toprule
+        Model & Parameters & Val.\ accuracy (\%) & Val.\ macro F1 (\%) & Epochs \\
+        \midrule
+        MLP & 50{,}876{,}966 & 81.44 & 73.90 & 5 \\
+        CNN (32--64--128) & 98{,}598 & 93.35 & 91.28 & 5 \\
+        \midrule
+        Difference (CNN $-$ MLP) & $-50{,}778{,}368$ & $+11.91$ & $+17.38$ & \\
+        \bottomrule
+    \end{tabular}
+\end{table*}
+
+The size asymmetry deserves emphasis. The MLP spends 50.3 million of its 50.9
+million parameters (98.9\%) on its first layer, which learns an independent
+weight for every pixel--hidden-unit pair. The CNN instead exploits two
+structural priors that are free in parameter terms: local receptive fields and
+weight sharing across spatial positions \cite{lecun1998}. The result is that
+the CNN both fits the data better and generalizes better at three orders of
+magnitude lower capacity, which is the central parameter-efficiency finding of
+this study.
+
+\subsection{Official test-set results}
+\label{sec:test}
+Table~\ref{tab:test} and Figure~\ref{fig:test} report the official test-set
+results of the two final models. The CNN, trained for 10 epochs on the full
+training pool, achieves 95.70\% accuracy and a 94.18\% macro F1 on the
+10{,}709-image official test set. The MLP, trained for 5 epochs, achieves
+78.93\% and 71.81\%. The margins are large (16.77 accuracy points and 22.36 macro-F1
+percentage points), and both directions of comparison (epoch-matched and
+test-set) agree in direction and approximate magnitude.
+
+\begin{table*}[t]
+    \centering
+    \caption{Official test-set results (10{,}709 images). The CNN headline
+    model was trained for 10 epochs and the MLP for 5 epochs;
+    Table~\ref{tab:matched} provides the epoch-matched validation comparison.
+    Validation results for the CNN at 10 epochs were 96.47\% accuracy and
+    94.69\% macro F1.}
+    \label{tab:test}
+    \begin{tabular}{lrrrr}
+        \toprule
+        Model & Params & Test accuracy (\%) & Test macro F1 (\%) & Epochs \\
+        \midrule
+        CNN (32--64--128) & 98{,}598 & 95.70 & 94.18 & 10 \\
+        MLP & 50{,}876{,}966 & 78.93 & 71.81 & 5 \\
+        \bottomrule
+    \end{tabular}
+\end{table*}
+
+We note for context that Mohanty et al.\ \cite{mohanty2016} report 99.35\%
+test accuracy with a substantially deeper architecture on the same dataset.
+Our compact CNN therefore does not set a new state of the art; rather, it
+shows that within the sub-100k-parameter regime, a plain three-block CNN
+already reaches 95.70\% test accuracy on a 38-class problem, and that the
+parameter count required for strong performance is far below what a
+fully connected alternative needs even to reach a much lower level.
+
+\subsection{Effect of training-data size}
+\label{sec:data-efficiency}
+Table~\ref{tab:fraction} and Figure~\ref{fig:fraction} present the
+data-efficiency study. We retrain the identical CNN (32--64--128, no
+augmentation, seed 0, 5 epochs) on stratified subsets of the training pool:
+10\% (3{,}923 images), 25\% (9{,}809), 50\% (19{,}618), and 100\%
+(39{,}236). The 100\%-row figures are the five-epoch validation results (the
+same run as in Table~\ref{tab:matched}); they are rounded from the training
+console output, whereas the 10\%, 25\%, and 50\% rows are taken at full
+precision from the experiment JSON files.
+
+\begin{table*}[t]
+    \centering
+    \caption{Data-efficiency study: CNN (32--64--128) validation performance
+    versus training-set size (5 epochs, no augmentation, seed 0). The 100\%
+    row is rounded from console output; other rows are at full precision.
+    $\Delta$(acc$-$F1) is the accuracy--macro-F1 gap.}
+    \label{tab:fraction}
+    \begin{tabular}{rrrrr}
+        \toprule
+        Training data & Images & Val.\ accuracy (\%) & Val.\ macro F1 (\%) & $\Delta$(acc$-$F1) \\
+        \midrule
+        10\%  & 3{,}923  & 68.90 & 49.42 & 19.48 \\
+        25\%  & 9{,}809  & 83.19 & 74.48 & 8.71 \\
+        50\%  & 19{,}618 & 88.72 & 83.95 & 4.77 \\
+        100\% & 39{,}236 & 93.35 & 91.28 & 2.07 \\
+        \bottomrule
+    \end{tabular}
+\end{table*}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{figure2_data_efficiency.png}
+    \caption{CNN validation accuracy and macro F1 versus the fraction of the
+    training pool used (5 epochs, no augmentation, seed 0). Macro F1 degrades
+    faster than accuracy as data is removed.}
+    \label{fig:fraction}
+\end{figure}
+
+Two patterns stand out. First, the early data regime is steep: moving from
+10\% to 25\% of the training pool adds 14.29 accuracy points and 25.06
+macro-F1 points, whereas the subsequent doublings add 5.53 and then 4.63
+accuracy points respectively. Second, and more importantly, the gap between
+accuracy and macro F1 widens sharply as data shrinks: 2.07 points at 100\%
+data, 4.77 at 50\%, 8.71 at 25\%, and 19.48 at 10\%. Under class imbalance,
+accuracy is dominated by frequent classes, so this widening gap means that the
+class-averaged performance becomes relatively worse as data is removed.
+This pattern is consistent with greater difficulty on less-represented or
+harder classes, but the aggregate metrics alone do not identify a causal
+minority-class mechanism. It motivates a more detailed class-wise analysis
+before making data-collection recommendations.
+
+\subsection{Effect of architecture size}
+\label{sec:architecture}
+Table~\ref{tab:arch} compares the standard CNN (32--64--128) against a smaller
+variant (16--32--64) at the same five-epoch budget on the full training pool.
+Doubling the channel widths improves validation accuracy by 7.00 points
+(86.35\% to 93.35\%) and macro F1 by 10.10 points (81.18\% to 91.28\%). The
+macro-F1 gain again exceeds the accuracy gain, consistent with a larger benefit on classes that are more difficult for the
+smaller model; the aggregate metrics alone do not establish which classes
+benefit most.
+
+\begin{table}[t]
+    \centering
+    \footnotesize
+    \caption{Architecture-size ablation on the validation split (5 epochs,
+    full training pool, no augmentation, seed 0).}
+    \label{tab:arch}
+    \begin{tabular}{lrrr}
+        \toprule
+        Architecture & Val.\ acc.\ (\%) & Val.\ F1 (\%) \\
+        \midrule
+        Small CNN (16--32--64)    & 86.35 & 81.18 \\
+        Standard CNN (32--64--128) & 93.35 & 91.28 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{figure3_architecture.png}
+    \caption{Five-epoch validation accuracy of the small (16--32--64) and
+    standard (32--64--128) CNNs on the full training pool.}
+    \label{fig:arch}
+\end{figure}
+
+One interpretive caution applies: five epochs may favor the larger model
+because it has more capacity to absorb supervision quickly, while the smaller
+model might close part of the gap with longer training. The CNN's own
+improvement from 93.35\% (5 epochs) to 96.47\% (10 epochs) shows that the
+budget is an active constraint in this regime. The ablation should therefore
+be read as a comparison \emph{at a fixed requested epoch budget}, not as a statement
+about the architectures' asymptotic potential.
+
+\subsection{Effect of data augmentation}
+\label{sec:augmentation}
+Table~\ref{tab:aug} and Figure~\ref{fig:aug} report the augmentation ablation.
+Enabling geometric augmentation (random horizontal flips and rotations up to
+$15^\circ$) at the same five-epoch budget yields 92.64\% validation accuracy
+and a 90.00\% macro F1, compared to 93.35\% and 91.28\% without augmentation:
+a decrease of 0.71 accuracy points and 1.28 macro-F1 points.
+
+\begin{table}[t]
+    \centering
+    \footnotesize
+    \caption{Data-augmentation ablation on the validation split (5 epochs,
+    standard 32--64--128 CNN, full training pool, seed 0).}
+    \label{tab:aug}
+    \begin{tabular}{lrr}
+        \toprule
+        Configuration & Val.\ acc.\ (\%) & Val.\ F1 (\%) \\
+        \midrule
+        Without augmentation & 93.35 & 91.28 \\
+        With augmentation     & 92.64 & 90.00 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{figure4_augmentation.png}
+    \caption{Five-epoch validation accuracy with and without geometric
+    augmentation.}
+    \label{fig:aug}
+\end{figure}
+
+We interpret this negative result as a budget effect, not as evidence against
+augmentation. On-the-fly augmentation reduces the number of unmodified sample
+presentations per epoch, so at a fixed epoch budget the augmented model sees
+fewer clean examples; augmentation's regularization benefit typically
+materializes over longer training, when it acts to slow overfitting
+\cite{shorten2019}. Two further cautions apply. First, with a single seed, a
+0.71-point difference is within the range of plausible seed-to-seed variation,
+so we do not claim that augmentation is reliably harmful; the defensible
+statement is that augmentation provided no measurable benefit within this
+specific budget. Second, we did not tune the augmentation strength; a milder
+policy might behave differently. Testing whether augmentation overtakes the
+baseline at 10 or 15 epochs is straightforward future work.
+
+\subsection{Error analysis}
+\label{sec:errors}
+Figures~\ref{fig:cmcnn} and~\ref{fig:cmmlp} show the official test-set
+confusion matrices as raw counts. The CNN matrix has a stronger diagonal concentration overall, consistent with its higher accuracy and macro F1. The MLP matrix contains more off-diagonal counts across the class space. These patterns illustrate the difference in overall classification performance between the two models. However, identifying specific class pairs that contribute most to the errors would require a separate class-wise analysis. The macro-F1 results indicate weaker average class-wise performance for the MLP (71.81\%) than for the CNN (94.18\%).
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{figure5_cnn_confusion_matrix.png}
+    \caption{CNN confusion matrix on the official test set (38 classes,
+    raw confusion-matrix counts shown by color intensity).}
+    \label{fig:cmcnn}
+\end{figure}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{figure5_mlp_confusion_matrix.png}
+    \caption{MLP confusion matrix on the official test set (raw counts shown
+    by color intensity).}
+    \label{fig:cmmlp}
+\end{figure}
+
+% ----------------------------------------------------------------------------
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Inductive bias versus capacity}
+The most instructive comparison in this study is between two models that
+differ along two axes at once: architecture (convolutional versus fully
+connected) and parameter count ($516\times$). The CNN achieves higher
+accuracy and macro F1 in the five-epoch validation comparison and on the
+official test set. The results are consistent with the idea that convolutional
+inductive bias can be more useful than simply increasing the number of fully
+connected parameters for image inputs. However, architecture type and
+parameter count change together in this comparison, so their individual
+effects cannot be isolated. Parameter count alone also does not establish
+lower inference latency, lower peak memory use, energy efficiency, or
+suitability for a particular mobile device; those deployment properties
+require direct measurement.
+
+\subsection{What the data-efficiency curve implies}
+The steep early segment of the data-efficiency curve (14.29 accuracy points
+from 10\% to 25\% of the data, versus 4.63 points from 50\% to 100\%)
+indicates strongly diminishing returns beyond roughly half the training pool
+for this architecture and budget. Combined with the widening accuracy--F1
+gap, the results suggest that the early increase in training data was
+associated with larger gains in this experiment. They also motivate closer
+examination of class-wise performance and data coverage, rather than assuming
+that all classes are affected equally.
+
+\subsection{Augmentation and training budgets}
+The augmentation result is best understood as a reminder that ablation
+conclusions are conditional on the training budget. At five epochs,
+augmentation reduced both metrics slightly in this single-seed run; the
+literature on augmentation
+\cite{shorten2019} and the CNN's own 5-versus-10-epoch trajectory both suggest
+that the five-epoch budget is short enough that regularization has not yet
+become the binding constraint. We flag this as an open experimental question
+rather than a conclusion: multi-seed replication with longer budgets is needed
+before any claim about augmentation on PlantVillage can be made with
+confidence.
+
+\subsection{Limitations}
+We disclose the following limitations explicitly.
+\begin{itemize}
+    \item \textbf{Single seed.} Every result derives from one random seed
+    (seed 0). We cannot report variance or significance, and small differences
+    (notably the augmentation margin) must be interpreted with caution.
+    \item \textbf{Training-budget differences.} The headline CNN used a
+    10-epoch requested budget and the MLP a 5-epoch requested budget. The
+    five-epoch validation comparison matches requested epochs, but not
+    necessarily compute, because batch sizes differed across recorded runs
+    and the models have different computational costs. Exact batch-size
+    metadata is not available for every run.
+    \item \textbf{Laboratory imagery.} PlantVillage leaves were photographed
+    off-plant against uniform backgrounds \cite{mohanty2016}. High accuracy on
+    this distribution does not establish performance on field photographs,
+    which introduce cluttered backgrounds, variable illumination, and
+    multiple symptoms per image. Prior experience with cross-dataset
+    evaluation in this domain \cite{mohanty2016} shows substantial accuracy
+    drops when models trained on laboratory imagery are applied to real-world
+    images. We make no field-level diagnostic claims.
+    \item \textbf{Resolution.} Downscaling to $128 \times 128$ discards fine
+    lesion texture that may matter for fine-grained disease distinctions.
+    \item \textbf{Scope of ablations.} We vary width but not depth; we test
+    one augmentation policy at one strength; we do not compare against
+    transfer learning, which prior work suggests is a strong baseline for this
+    dataset \cite{ferentinos2018,pandian2019}.
+\end{itemize}
+
+% ----------------------------------------------------------------------------
+\section{Conclusion}
+We presented a controlled study of compact neural networks for leaf disease
+classification on PlantVillage. A three-block CNN with 98{,}598 parameters
+reached 95.70\% test accuracy and a 94.18\% macro F1, outperforming a
+50.9M-parameter MLP baseline by 16.77 accuracy points and 22.36 macro-F1
+points, and by 11.91 and 17.38 points respectively under an epoch-matched
+validation comparison. The data-efficiency study showed lower validation accuracy and macro F1 as
+the training subset shrank, with macro F1 decreasing more sharply than
+accuracy. Doubling channel widths contributed 7.00 accuracy points at a
+fixed five-epoch budget, whereas
+the tested geometric augmentation policy did not improve validation metrics
+within that budget. All results
+derive from a single seed and from laboratory-condition imagery, and the study
+should be read as a controlled benchmark of capacity, data, and budget effects
+rather than as evidence of field readiness. Future work includes multi-seed
+replication, longer-budget augmentation studies, depth ablations, transfer-learning
+baselines, and evaluation on field-collected imagery.
+
+% ----------------------------------------------------------------------------
+\clearpage
+\begin{thebibliography}{10}
+
+\bibitem{mohanty2016}
+S.~P. Mohanty, D.~P. Hughes, and M.~Salath\'e,
+``Using deep learning for image-based plant disease detection,''
+\emph{Frontiers in Plant Science}, vol.~7, p.~1419, 2016.
+doi:10.3389/fpls.2016.01419.
+
+\bibitem{hughes2015}
+D.~P. Hughes and M.~Salath\'e,
+``An open access repository of images on plant health to enable the
+development of mobile disease diagnostics,''
+arXiv:1511.08060, 2015.
+
+\bibitem{ferentinos2018}
+K.~P. Ferentinos,
+``Deep learning models for plant disease detection and diagnosis,''
+\emph{Computers and Electronics in Agriculture}, vol.~145, pp.~311--318, 2018.
+doi:10.1016/j.compag.2018.01.009.
+
+\bibitem{pandian2019}
+J.~A. Pandian, G.~Geetharamani, and B.~Annette,
+``Data augmentation on plant leaf disease image dataset using image
+manipulation and deep learning techniques,''
+in \emph{Proc.\ IEEE International Conference on Advanced Computing (IACC)},
+pp.~199--204, 2019. doi:10.1109/IACC48062.2019.8971580.
+
+\bibitem{shorten2019}
+C.~Shorten and T.~M. Khoshgoftaar,
+``A survey on image data augmentation for deep learning,''
+\emph{Journal of Big Data}, vol.~6, art.~60, 2019.
+doi:10.1186/s40537-019-0197-0.
+
+\bibitem{lecun1998}
+Y.~LeCun, L.~Bottou, Y.~Bengio, and P.~Haffner,
+``Gradient-based learning applied to document recognition,''
+\emph{Proceedings of the IEEE}, vol.~86, no.~11, pp.~2278--2324, 1998.
+doi:10.1109/5.726791.
+
+\bibitem{krizhevsky2012}
+A.~Krizhevsky, I.~Sutskever, and G.~E. Hinton,
+``ImageNet classification with deep convolutional neural networks,''
+in \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2012.
+
+\bibitem{ioffe2015}
+S.~Ioffe and C.~Szegedy,
+``Batch normalization: Accelerating deep network training by reducing internal
+covariate shift,''
+in \emph{Proc.\ International Conference on Machine Learning (ICML)}, 2015.
+arXiv:1502.03167.
+
+\bibitem{srivastava2014}
+N.~Srivastava, G.~Hinton, A.~Krizhevsky, I.~Sutskever, and
+R.~Salakhutdinov,
+``Dropout: A simple way to prevent neural networks from overfitting,''
+\emph{Journal of Machine Learning Research}, vol.~15, pp.~1929--1958, 2014.
+
+\bibitem{kingma2015}
+D.~P. Kingma and J.~Ba,
+``Adam: A method for stochastic optimization,''
+in \emph{Proc.\ International Conference on Learning Representations (ICLR)},
+2015. arXiv:1412.6980.
+
+\end{thebibliography}
+
+\end{document}
