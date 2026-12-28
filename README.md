@@ -119,7 +119,7 @@ Xi'an Shiyou University, Xi'an, China
 
 The full research paper is available in this repository:
 
-`PlantVillage_Leaf_Disease_Classification.pdf`
+[Download the Research Paper](PlantVillage_Leaf_Disease_Classification.pdf)
 
 ---
 
