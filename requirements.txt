@@ -1,8 +1,8 @@
 torch
 torchvision
 numpy<2
-pandas
-scikit-learn
-matplotlib
 Pillow
 datasets
+huggingface_hub
+scikit-learn
+matplotlib
